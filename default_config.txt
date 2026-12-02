@@ -1,0 +1,79 @@
+# ----------------------------------------------------------------------
+# processFROCC default configuration
+#
+# Builds flagged, common-beam Stokes I/Q/U cubes from calibrated MeerKAT
+# measurement sets, using FROCC (Fast RadiO Cube Creation, L. Heino,
+# https://github.com/idia-astro/frocc) for the per-channel imaging with the
+# mtmfs deconvolver, followed by the continuation steps FROCC's own chain
+# cannot do for mtmfs:
+#
+#   per spectral window (one processing/ folder each):
+#     1. frocc   : FROCC cube_split + cube_tclean  (mtmfs, one image per channel)
+#     2. smooth  : smooth every channel to the largest beam, export to FITS
+#     3. cube    : stack the channels into a 4D cube (RA, Dec, freq, Stokes)
+#     4. flag    : iterative outlier rejection (IOR) of bad channels (Stokes V RMS)
+#     5. stokes  : split the flagged cube into Stokes I/Q/U/V cubes
+#   once all spectral windows are done:
+#     6. collect : list the per-window cubes, gather the flagging info, write frequency.dat
+#     7. merge   : convolve every window to one common beam and merge into full-band cubes
+#
+# Values must be Python literals: strings in 'quotes', numbers bare,
+# lists in [brackets]. Re-run `processFROCC -R <config>` after editing.
+# ----------------------------------------------------------------------
+
+[data]
+ms_dir = ''                       # REQUIRED: folder holding the calibrated MSs (processMeerKAT output with a SUBMSS/ subfolder, or a symlink to it)
+field = ''                        # Target field name (auto-detected from the MS names by -B)
+spw_ranges = []                   # Spectral windows to image, e.g. ['880-933', '960-1010'] (MHz). Auto-detected from SUBMSS/ by -B; delete entries to skip windows.
+cube_name = ''                    # Prefix for all output cubes (default: the field name)
+
+# Imaging settings handed to FROCC (written into each window's meerkat-pol_default_config.txt)
+[frocc]
+frocc_env = '/users/lennart/software/sourcePipeline.sh'   # Script that puts FROCC's `meerkat-pol` command on the PATH
+bandwidth = 3e6                   # Output channel width in Hz (outputChanBandwidth)
+deconvolver = 'mtmfs'             # Must be mtmfs (the reason this pipeline exists). For clark/hogbom, run FROCC on its own.
+datacolumn = 'data'               # 'data' if the calibrated visibilities were split into DATA (processMeerKAT), else 'corrected'
+niter = 50000
+threshold = 3.103574954366195e-05 # tclean threshold in Jy
+imsize = 6144
+cell = 1.5                        # arcsec
+wprojplanes = 512
+robust = -0.5
+stokes = 'IQUV'
+restoringbeam = 'common'
+extra = {}                        # Any other meerkat-pol config key, e.g. {'gridder': '"wproject"', 'uvrange': '">0.15km"'}; values are written verbatim
+
+# Continuation settings
+[postprocess]
+cleanup_vis = True                # Delete FROCC's per-channel split MSs (vis/) once imaging is done, to free disk space
+ior_pre_sigma = 10.0              # IOR prefilter threshold (MAD units)
+ior_sigma = 5.0                   # IOR iterative threshold (MAD units)
+merge_stokes = ['I', 'Q', 'U']    # Stokes parameters to merge into full-band cubes (add 'V' if wanted)
+
+# Python environment for the continuation scripts. It must provide casatools,
+# casatasks, astropy, numpy, scipy, matplotlib, spectral-cube, radio-beam and
+# reproject (see requirements.txt). The script given is `source`d in every job.
+[env]
+python_env = ''                   # REQUIRED: e.g. '/users/<you>/myvenvs/<venv>/bin/activate'
+
+# SLURM resources. Empty values keep FROCC's own choice for its two jobs.
+[slurm]
+account = ''                      # Auto-detected by -B from your SLURM associations
+partition = 'Main'
+split_time = '05:00:00'
+split_mem = 180                   # GB
+split_cpus = 8
+tclean_time = '48:00:00'
+tclean_mem = 232                  # GB
+tclean_cpus = ''                  # '' = FROCC picks from imsize
+post_time = '05:00:00'            # smooth / cube / flag / stokes jobs
+post_mem = 180                    # GB
+post_cpus = 16
+merge_time = '20:00:00'
+merge_mem = 232                   # GB, per Stokes parameter
+merge_cpus = 16
+
+# Which stages to run. Drop a stage to skip it (its outputs must then already
+# exist in processing/, e.g. to redo only the continuation after imaging).
+[run]
+stages = ['frocc', 'smooth', 'cube', 'flag', 'stokes', 'collect', 'merge']

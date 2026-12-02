@@ -1,0 +1,12 @@
+# Python packages for the continuation jobs (smooth, cube, flag, stokes, collect, merge).
+# FROCC itself (split + tclean) runs in its own container via `meerkat-pol`.
+casatools
+casatasks
+numpy
+scipy
+astropy
+matplotlib
+h5py
+spectral-cube
+radio-beam
+reproject
